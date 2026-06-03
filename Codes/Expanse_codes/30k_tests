@@ -1,0 +1,361 @@
+% the first is the directory setup 
+
+
+#!/bin/bash
+
+
+# Run this on Expanse: bash setup_30k_dirs.sh
+
+BASEDIR="/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise"
+
+mkdir -p $BASEDIR
+
+# standard subfolders
+mkdir -p $BASEDIR/err
+mkdir -p $BASEDIR/out
+mkdir -p $BASEDIR/results
+mkdir -p $BASEDIR/scripts
+mkdir -p $BASEDIR/sh_scripts
+mkdir -p $BASEDIR/figures
+
+# real data results: D02 and D21, 10 chains each
+for sta in D02 D21; do
+    for c in $(seq -w 1 10); do
+        mkdir -p $BASEDIR/results/${sta}/chain${c}
+    done
+done
+
+# synthetic results: thin and thick, 10 chains each
+for test in ecm1_thin_all ecm1_thick_all; do
+    mkdir -p $BASEDIR/synthetics/${test}
+    for c in $(seq -w 1 10); do
+        mkdir -p $BASEDIR/results/${test}/chain${c}
+    done
+done
+
+echo "Directory structure created at:"
+echo "$BASEDIR"
+echo ""
+find $BASEDIR -type d | head -50
+
+
+
+
+%30k run starts here after the setups 
+%we made some modifications to c7 since we had 24k harcoded before and 10k burn in 
+
+#!/bin/bash
+# Run on Expanse: bash setup_30k_all.sh
+
+BASEDIR="/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise"
+CODEDIR="/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI"
+
+echo "Setting up 30k uncorrelated noise run"
+echo "Base: $BASEDIR"
+echo ""
+
+mkdir -p $BASEDIR/err
+mkdir -p $BASEDIR/out
+mkdir -p $BASEDIR/results
+mkdir -p $BASEDIR/scripts
+mkdir -p $BASEDIR/sh_scripts
+mkdir -p $BASEDIR/figures
+
+for sta in D02 D21; do
+    for c in $(seq -w 1 10); do
+        mkdir -p $BASEDIR/results/${sta}/chain${c}
+    done
+done
+
+for test in ecm1_thin_all ecm1_thick_all; do
+    mkdir -p $BASEDIR/synthetics/${test}
+    for c in $(seq -w 1 10); do
+        mkdir -p $BASEDIR/results/${test}/chain${c}
+    done
+done
+
+echo "Directories created."
+
+# ============================================================
+# MATLAB: Real data runner
+# ============================================================
+cat > $BASEDIR/scripts/run_real_30k.m << 'EOF'
+station = getenv('STATION');
+chain_num = str2double(getenv('CHAIN_NUM'));
+if isempty(station) || isnan(chain_num)
+    error('Set STATION and CHAIN_NUM environment variables');
+end
+
+codedir = '/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI';
+addpath(genpath(codedir));
+
+basedir = fullfile(codedir, 'New_Real_Data_Inv/30k_uncorrelated_noise');
+resultsdir = fullfile(basedir, 'results', station, sprintf('chain%02d', chain_num));
+if ~exist(resultsdir, 'dir'), mkdir(resultsdir); end
+
+datapack_path = fullfile(codedir, 'data/sta_datapack.mat');
+if ~exist(datapack_path, 'file')
+    error('sta_datapack.mat not found at %s', datapack_path);
+end
+datapack = load(datapack_path);
+idx = find(strcmpi({datapack.sta.name}, station));
+if isempty(idx), error('Station %s not found in datapack', station); end
+
+sta = datapack.sta(idx);
+data = struct();
+if isfield(sta, 'hvsr') && isstruct(sta.hvsr) && isfield(sta.hvsr, 'f')
+    data.hvsr = sta.hvsr;
+end
+if isfield(sta, 'ellip') && isstruct(sta.ellip) && isfield(sta.ellip, 'T')
+    data.ellip = sta.ellip;
+end
+if isfield(sta, 'cph') && isstruct(sta.cph) && isfield(sta.cph, 'T')
+    data.cph = sta.cph;
+end
+if isfield(sta, 'ugr') && isstruct(sta.ugr) && isfield(sta.ugr, 'T')
+    data.ugr = sta.ugr;
+end
+
+prior = c1_define_hbi_prior(data);
+
+prior.mcmc.n_iterations = 30000;
+prior.mcmc.burn_in      = 20000;
+prior.mcmc.thin         = 25;
+prior.mcmc.tau_cooldown = 20000;
+prior.noise.use_correlated = false;
+
+fprintf('Starting %s chain %d: n_iter=%d burn_in=%d thin=%d\n', ...
+    station, chain_num, prior.mcmc.n_iterations, prior.mcmc.burn_in, prior.mcmc.thin);
+
+cd(resultsdir);
+rng(chain_num * 1000 + sum(double(station)));
+
+[results, accept_info] = c7_run_mcmc(data, prior);
+
+outfile = sprintf('hbi_uncorr_%s_chain%02d.mat', station, chain_num);
+save(fullfile(resultsdir, outfile), 'results', 'accept_info', 'data', 'prior', '-v7.3');
+fprintf('Done: %s\n', outfile);
+EOF
+
+echo "Created run_real_30k.m"
+
+# ============================================================
+# MATLAB: Synthetic data runner
+# ============================================================
+cat > $BASEDIR/scripts/run_synth_30k.m << 'EOF'
+test_tag = getenv('TEST_TAG');
+chain_num = str2double(getenv('CHAIN_NUM'));
+if isempty(test_tag) || isnan(chain_num)
+    error('Set TEST_TAG and CHAIN_NUM environment variables');
+end
+
+codedir = '/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI';
+addpath(genpath(codedir));
+
+basedir = fullfile(codedir, 'New_Real_Data_Inv/30k_uncorrelated_noise');
+resultsdir = fullfile(basedir, 'results', test_tag, sprintf('chain%02d', chain_num));
+if ~exist(resultsdir, 'dir'), mkdir(resultsdir); end
+
+synthdir = fullfile(basedir, 'synthetics', test_tag);
+if ~exist(synthdir, 'dir'), mkdir(synthdir); end
+
+switch test_tag
+    case 'ecm1_thin_all'
+        h_true = [0.010; 0.025; 0.085; 0.880; 8.000; 14.000; 17.000; 8.000; 22.000];
+        vs_true = [0.25; 0.60; 1.10; 2.50; 3.55; 3.75; 3.98; 4.30; 4.45; 4.54];
+        data_types = 'all';
+    case 'ecm1_thick_all'
+        h_true = [0.040; 0.160; 0.800; 3.000; 6.000; 10.000; 11.000; 12.000; 27.000];
+        vs_true = [0.20; 0.45; 0.90; 1.50; 2.67; 3.57; 3.90; 4.30; 4.45; 4.54];
+        data_types = 'all';
+    otherwise
+        error('Unknown test tag: %s', test_tag);
+end
+
+true_model = struct();
+true_model.h = h_true;
+true_model.vs = vs_true;
+true_model.theta = [h_true; vs_true];
+
+synth_file = fullfile(synthdir, sprintf('%s_syndata.mat', test_tag));
+
+if chain_num == 1
+    fprintf('Chain 1: generating synthetic data for %s\n', test_tag);
+    [data, true_model] = s1_generate_synthetic(true_model, data_types);
+    save(synth_file, 'data', 'true_model', '-v7.3');
+    fprintf('Saved synthetic data: %s\n', synth_file);
+else
+    fprintf('Chain %d: waiting for synthetic data...\n', chain_num);
+    max_wait = 600;
+    waited = 0;
+    while ~exist(synth_file, 'file') && waited < max_wait
+        pause(10);
+        waited = waited + 10;
+        if mod(waited, 60) == 0
+            fprintf('  Waited %d sec for %s\n', waited, synth_file);
+        end
+    end
+    if ~exist(synth_file, 'file')
+        error('Synthetic data not generated after %d sec', max_wait);
+    end
+    S = load(synth_file);
+    data = S.data;
+    true_model = S.true_model;
+    fprintf('Loaded synthetic data after %d sec\n', waited);
+end
+
+prior = c1_define_hbi_prior(data);
+
+prior.mcmc.n_iterations = 30000;
+prior.mcmc.burn_in      = 20000;
+prior.mcmc.thin         = 25;
+prior.mcmc.tau_cooldown = 20000;
+prior.noise.use_correlated = false;
+
+fprintf('Starting %s chain %d: n_iter=%d burn_in=%d thin=%d\n', ...
+    test_tag, chain_num, prior.mcmc.n_iterations, prior.mcmc.burn_in, prior.mcmc.thin);
+
+cd(resultsdir);
+rng(chain_num * 1000 + sum(double(test_tag)));
+
+[results, accept_info] = c7_run_mcmc(data, prior);
+
+results.true_model = true_model;
+results.data_types = data_types;
+
+outfile = sprintf('synth_%s_chain%02d.mat', test_tag, chain_num);
+save(fullfile(resultsdir, outfile), 'results', 'accept_info', 'data', 'prior', '-v7.3');
+fprintf('Done: %s\n', outfile);
+EOF
+
+echo "Created run_synth_30k.m"
+
+# ============================================================
+# SLURM: Node 1 — synthetics (thin + thick)
+# ============================================================
+cat > $BASEDIR/sh_scripts/submit_node1_synth.sh << 'EOF'
+#!/bin/bash
+#SBATCH --job-name=hbi_30k_synth
+#SBATCH --partition=compute
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=128
+#SBATCH --mem=240G
+#SBATCH --time=48:00:00
+#SBATCH --account=syu127
+#SBATCH --output=/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise/out/node1_synth_%j.out
+#SBATCH --error=/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise/err/node1_synth_%j.err
+
+BASEDIR="/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise"
+SCRIPTDIR="${BASEDIR}/scripts"
+
+module purge
+module load matlab/2023b
+
+echo "=== Node 1: Synthetics (thin + thick) ==="
+echo "Started: $(date)"
+echo "Host: $(hostname)"
+echo ""
+
+echo "--- ecm1_thin_all (10 chains) ---"
+for c in $(seq 1 10); do
+    export TEST_TAG="ecm1_thin_all"
+    export CHAIN_NUM=$c
+    WORKDIR="${BASEDIR}/results/ecm1_thin_all/chain$(printf '%02d' $c)"
+    cd $WORKDIR
+    matlab -nodisplay -nosplash -nodesktop -r "run('${SCRIPTDIR}/run_synth_30k.m'); exit;" \
+        > ${BASEDIR}/out/thin_chain$(printf '%02d' $c).log 2>&1 &
+    echo "  Launched thin chain $c (PID $!) at $(date +%H:%M:%S)"
+    sleep 30
+done
+
+echo ""
+echo "--- ecm1_thick_all (10 chains) ---"
+for c in $(seq 1 10); do
+    export TEST_TAG="ecm1_thick_all"
+    export CHAIN_NUM=$c
+    WORKDIR="${BASEDIR}/results/ecm1_thick_all/chain$(printf '%02d' $c)"
+    cd $WORKDIR
+    matlab -nodisplay -nosplash -nodesktop -r "run('${SCRIPTDIR}/run_synth_30k.m'); exit;" \
+        > ${BASEDIR}/out/thick_chain$(printf '%02d' $c).log 2>&1 &
+    echo "  Launched thick chain $c (PID $!) at $(date +%H:%M:%S)"
+    sleep 30
+done
+
+echo ""
+echo "All 20 chains launched at $(date). Waiting for completion..."
+wait
+echo "All chains complete: $(date)"
+EOF
+
+echo "Created submit_node1_synth.sh"
+
+# ============================================================
+# SLURM: Node 2 — real data (D02 + D21)
+# ============================================================
+cat > $BASEDIR/sh_scripts/submit_node2_real.sh << 'EOF'
+#!/bin/bash
+#SBATCH --job-name=hbi_30k_real
+#SBATCH --partition=compute
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=128
+#SBATCH --mem=240G
+#SBATCH --time=48:00:00
+#SBATCH --account=syu127
+#SBATCH --output=/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise/out/node2_real_%j.out
+#SBATCH --error=/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise/err/node2_real_%j.err
+
+BASEDIR="/expanse/lustre/projects/syu127/brotimi/HVSR-Joint-Inversion/Codes/Mod5_HBI/New_Real_Data_Inv/30k_uncorrelated_noise"
+SCRIPTDIR="${BASEDIR}/scripts"
+
+module purge
+module load matlab/2023b
+
+echo "=== Node 2: Real data (D02 + D21) ==="
+echo "Started: $(date)"
+echo "Host: $(hostname)"
+echo ""
+
+echo "--- D02 (10 chains) ---"
+for c in $(seq 1 10); do
+    export STATION="D02"
+    export CHAIN_NUM=$c
+    WORKDIR="${BASEDIR}/results/D02/chain$(printf '%02d' $c)"
+    cd $WORKDIR
+    matlab -nodisplay -nosplash -nodesktop -r "run('${SCRIPTDIR}/run_real_30k.m'); exit;" \
+        > ${BASEDIR}/out/D02_chain$(printf '%02d' $c).log 2>&1 &
+    echo "  Launched D02 chain $c (PID $!) at $(date +%H:%M:%S)"
+    sleep 30
+done
+
+echo ""
+echo "--- D21 (10 chains) ---"
+for c in $(seq 1 10); do
+    export STATION="D21"
+    export CHAIN_NUM=$c
+    WORKDIR="${BASEDIR}/results/D21/chain$(printf '%02d' $c)"
+    cd $WORKDIR
+    matlab -nodisplay -nosplash -nodesktop -r "run('${SCRIPTDIR}/run_real_30k.m'); exit;" \
+        > ${BASEDIR}/out/D21_chain$(printf '%02d' $c).log 2>&1 &
+    echo "  Launched D21 chain $c (PID $!) at $(date +%H:%M:%S)"
+    sleep 30
+done
+
+echo ""
+echo "All 20 chains launched at $(date). Waiting for completion..."
+wait
+echo "All chains complete: $(date)"
+EOF
+
+echo "Created submit_node2_real.sh"
+
+chmod +x $BASEDIR/sh_scripts/*.sh
+
+echo ""
+echo "=== Setup complete ==="
+echo ""
+echo "Verify s1_generate_synthetic signature before submitting synthetics."
+echo ""
+echo "Submit:"
+echo "  cd $BASEDIR"
+echo "  sbatch sh_scripts/submit_node1_synth.sh"
+echo "  sbatch sh_scripts/submit_node2_real.sh"
