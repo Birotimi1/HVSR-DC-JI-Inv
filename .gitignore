@@ -1,0 +1,30 @@
+# Data, native solvers, and generated runs remain local.
+.DS_Store
+._*
+*.asv
+*.mex*
+*.o
+*.dylib
+*.so
+*.exe
+*.mat
+/DATA/
+/results/
+/native/
+*.log
+# Native scratch output if a calculator is run from the repository root.
+HV.dat
+Lgr.dat
+Lph.dat
+Rgr.dat
+Rph.dat
+GBW.dat
+G123.dat
+ERR.DAT
+report.dat
+model.txt
+start.mod
+temp.dsp
+disp_obs.dsp
+sobs.d
+*.tmp
