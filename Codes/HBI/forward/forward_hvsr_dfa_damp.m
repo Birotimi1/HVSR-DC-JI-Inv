@@ -1,4 +1,4 @@
-function [hvsr_pred, freq_out, status] = forward_hvsr_dfa_damp(model, freq_obs, config)
+function [hvsr_pred, freq_out, status, diagnostic] = forward_hvsr_dfa_damp(model, freq_obs, config)
 %FORWARD_HVSR_DFA Compute HVSR using Diffuse Field Assumption
 %
 % Wrapper for calc_HVf_SW_BW that computes theoretical HVSR for a given
@@ -13,6 +13,7 @@ function [hvsr_pred, freq_out, status] = forward_hvsr_dfa_damp(model, freq_obs, 
 %   hvsr_pred - [M x 1] predicted HVSR at observed frequencies
 %   freq_out  - [M x 1] frequencies (same as freq_obs)
 %   status    - 0 = success, 1 = failed
+%   diagnostic - native solver rejection, if any
 
     if nargin < 3
         error('forward_hvsr_dfa requires 3 inputs: model, freq_obs, config');
@@ -21,6 +22,7 @@ function [hvsr_pred, freq_out, status] = forward_hvsr_dfa_damp(model, freq_obs, 
     hvsr_pred = [];
     freq_out = [];
     status = 1;
+    diagnostic = '';
     
     if isempty(freq_obs) || ~isnumeric(freq_obs)
         return;
@@ -77,7 +79,11 @@ function [hvsr_pred, freq_out, status] = forward_hvsr_dfa_damp(model, freq_obs, 
     
     try
         [freq_calc, hvsr_calc] = calc_HVf_SW_BW_damp(model, nf, fmin_use, fmax_use, nmr, nml, nks, 1e-4, apsv, ash);
-    catch
+    catch err
+        % Model-dependent failures reject this proposal. Installation and
+        % programming errors must stop the run rather than bias every step.
+        if ~strcmp(err.identifier, 'HBI:HVfFailed'), rethrow(err); end
+        diagnostic = err.message;
         return;
     end
     

@@ -55,35 +55,5 @@ function [freq,hvsr] = calc_HVf_SW_BW(model, nf,fmin,fmax,nmr,nml,nks)
 % HV.exe -f model.txt -nf 100 -fmin 0.1 -fmax 10 -logsam -nmr 20 -nml 20 -ph -hv  > HV.dat
 %
 
-fid = fopen('model.txt','w');
-nlyr = size(model,1);
-thk = model(:,1)*1000;
-vp = model(:,2)*1000;
-vs = model(:,3)*1000;
-dens = model(:,4)*1000;
-fprintf(fid,'%d\n',nlyr);
-for ii = 1:nlyr
-    fprintf(fid,'%8.2f %8.2f %8.2f %8.2f\n',thk(ii),vp(ii),vs(ii),dens(ii));
+[freq,hvsr] = run_hvf_real64(model, nf,fmin,fmax,nmr,nml,nks);
 end
-fclose(fid);
-
-[~,log] = system(['HVf -f model.txt -nf ',num2str(nf),' -fmin ',num2str(fmin),' -fmax ',num2str(fmax),' -nmr ',num2str(nmr),' -nml ',num2str(nml),' -nks ',num2str(nks),' -logsam -ph -gr -hv  > HV.dat']);
-
-% Load HVSR
-dat = load('HV.dat');
-dat = reshape(dat,2,length(dat)/2)';
-freq = dat(:,1);
-hvsr = dat(:,2);
-
-% Load Rayleigh and Love Phase velocity
-
-% Load Rayleigh and Love Group velocity
-
-
-for tmpf = {'HV.dat','Lgr.dat','Lph.dat','model.txt','Rgr.dat','Rph.dat'}; if exist(tmpf{1},'file'); delete(tmpf{1}); end; end
-
-end
-
-
-
-

@@ -43,6 +43,8 @@ for k = numel(native_dirs):-1:1
     entries = [{d}, entries];
 end
 setenv('PATH', strjoin(entries, pathsep));
+% Keep explicit prior/worker overrides authoritative over unrelated PATH entries.
+setenv('HBI_HVF_BIN', paths.hv_dfa_bin);
 
 % The current directory takes precedence over addpath: reject shadowed code.
 for k = 1:numel(folders)
@@ -59,13 +61,13 @@ end
 
 if require_native
     % surf96 also invokes other CPS executables; retain the complete CPS bin.
-    for name = {'HVf','surf96'}
-        [status, location] = system(['command -v ' name{1}]);
-        if status ~= 0 || isempty(strtrim(location))
-            error('HBI:MissingExecutable', 'Cannot find %s. Set HBI_CPS_BIN/HBI_HVF_BIN or PATH.', name{1});
-        end
-        fprintf('[setup] %s: %s\n', name{1}, strtrim(location));
+    [exe, digest] = hbi_hvf_executable(true);
+    fprintf('[setup] HVf_real64: %s (SHA-256 %s)\n', exe, digest);
+    [status, location] = system('command -v surf96');
+    if status ~= 0 || isempty(strtrim(location))
+        error('HBI:MissingExecutable', 'Cannot find surf96. Set HBI_CPS_BIN or PATH.');
     end
+    fprintf('[setup] surf96: %s\n', strtrim(location));
 end
 end
 

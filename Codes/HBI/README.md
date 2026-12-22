@@ -6,17 +6,15 @@ HVSR, Rayleigh ellipticity, Rayleigh phase velocity and Rayleigh group velocity.
 It has nine finite layers plus a halfspace: nine thicknesses and ten Vs values.
 It does not include receiver functions or transdimensional moves.
 
-The scientific code blocks remain in the engine and driver files. The cleanup
-changes path configuration, one function-name mismatch, launch-input checks and
-misleading labels. It does not change the likelihood, priors, proposal rules,
-damping, sampling schedules or numerical forward calculations. See
-[known behavior](../../docs/HBI_MIGRATION_NOTES.md) before interpreting this as a
-newly validated sampler. Original files in Downloads remain untouched.
+The [migration notes](../../docs/HBI_MIGRATION_NOTES.md) describe the original
+import. The active code now requires a verified double-precision HVf build.
+Numerical predictions and accepted proposals can change. Priors, layer bounds,
+mode counts, damping and the likelihood formula remain unchanged.
 
 ## Layout
 
 - `c0_...m` through `c8_...m`: active engine, directly readable/editable.
-- `Functions/`: six HBI helpers and one canonical collection of 14 shared helpers.
+- `Functions/`: HBI helpers, shared calculations and native solver interfaces.
 - `forward/`: the five forward wrappers requested for this package.
 - `scripts/`: five production/test drivers, with their code blocks intact.
 - `setup_hbi_paths.m`: explicit path selection and optional executable discovery.
@@ -27,21 +25,42 @@ Do not use `addpath(genpath(repo))`. Other historical engines elsewhere in
 `Codes/` also define names such as `c1_define_hbi_prior`. Setup selects only this
 package and rejects a competing file in the current working directory.
 
+## Build the double-precision HVf solver
+
+Run from the checkout root on macOS or Linux. Provide the external HV-DFA
+v1.5 source directory containing `HV.f90` and its include files, with support
+for `-apsv` and `-ash`. Use GNU Fortran and either `sha256sum` or `shasum`.
+
+```sh
+Codes/HBI/build_hvf_real64.sh /path/to/HV-DFA_source_FORTRAN_V15 "$PWD/native/hvf"
+```
+
+Set `FC` to the GNU Fortran executable if it has a different name. The script
+checks the precision of default real and double literals, then builds with
+`-O3 -ffree-line-length-none -fdefault-real-8 -fdefault-double-8`. The last
+flag keeps double precision at 64 bits when default real is promoted.
+Build once per target platform. Keep `HVf_real64` and `HVf_real64.sha256`
+together. The checksum detects a changed executable. The compiler probe and
+the native smoke test check the build. Keep the source version and compiler
+version with your run notes.
+
 ## Configuration and launch
 
 From a fresh MATLAB session, set the checkout location and the external resources.
 Use absolute paths. CPS must be a complete installation, including the programs
-called internally by `surf96`; `HVf` must support `-apsv` and `-ash`.
+called internally by `surf96`.
 
 ```matlab
 repo = '/absolute/path/to/HVSR-DC-JI-Inv';
 addpath(fullfile(repo, 'Codes'));
 setenv('HBI_CPS_BIN', '/absolute/path/to/CPS/bin');
-setenv('HBI_HVF_BIN', '/absolute/path/to/HVf/bin');
+setenv('HBI_HVF_BIN', fullfile(repo, 'native', 'hvf'));
 setenv('HBI_DATA_FILE', '/absolute/path/to/sta_datapack.mat');
-setenv('HBI_RESULTS_DIR', '/absolute/path/to/results');
+setenv('HBI_RESULTS_DIR', '/absolute/path/to/new-real64-results');
 setenv('HBI_SYNTH_DIR', '/absolute/path/to/synthetics');
-setup_paths(true);  % Resolves executable names; does not run either solver.
+setup_paths(true);  % Check HVf identity and locate surf96.
+addpath(fullfile(repo, 'Codes', 'HBI', 'tests'));
+test_hvf_real64(true);  % Synthetic checks for HVf and CPS, plus failure tests.
 ```
 
 | Setting | Default when unset |
@@ -54,6 +73,11 @@ setup_paths(true);  % Resolves executable names; does not run either solver.
 The code/data paths are separate. Existing station data and old result directories
 can be used by setting these variables; the cleanup does not relocate those data.
 Native binaries, input MAT files and generated runs are not committed.
+
+An explicit `HBI_HVF_BIN` takes precedence. Otherwise the worker looks for
+`HVf_real64` on PATH. It never substitutes `HVf`. A missing build or failed
+checksum stops the run. For the failure tests alone, use `setup_paths(false)`,
+add the tests directory as above and call `test_hvf_real64(false)`.
 
 For one real-data chain:
 
@@ -84,7 +108,7 @@ The generator defines its model vectors inside the script; it does not read an
 ECM1 grid. All three have 70 km total finite-layer thickness plus a halfspace.
 The thin model has 0.05 km nominal sediment and a 40 km nominal Moho.
 Input/output synthetic MAT files and PNGs use `<HBI_SYNTH_DIR>/data`; fixed-name
-native files are generated in `<HBI_SYNTH_DIR>/scratch`. Synthetic generation
+driver files use `<HBI_SYNTH_DIR>/scratch`. Synthetic generation
 must run once at a time for each synthetic directory.
 
 `DATA_TYPES` also accepts `hvsr_only`, `ellip_only`, `disp_only`, `hvsr_ellip`,
@@ -93,9 +117,27 @@ must run once at a time for each synthetic directory.
 Real results are written under `<HBI_RESULTS_DIR>/<station>_<tag>/chainNN/`.
 Synthetic results use `<case>_<DATA_TYPES>_damp_v2/chainNN/`. The preserved engine
 writes `checkpoint.mat` there every 2,000 iterations and auto-loads it if present.
-Use a new results root for a new experiment; checkpoint compatibility is not
-validated by this legacy engine. Run `compare_damp_test` to compare the two real
-result tags for its five listed stations; it no longer exits MATLAB.
+Use a fresh results root for each experiment. The chain records `hvf_sha256`
+in checkpoints and results. A chain using HVSR or ellipticity refuses checkpoints
+with a different or missing digest. This check covers the HVf executable only.
+Inputs, priors, RNG state and the other resume limitations in the migration
+notes still need separate checks. Run `compare_damp_test` to compare real tags.
+
+## How solver failures affect a prediction
+
+Each HVf or standard four-column Rayleigh SURF96 call gets a private scratch
+directory. The HVf runner checks the exit status, report, sample count and
+frequency order. A cancelled Rayleigh or Love mode, even at index zero, or a
+reported dispersion failure invalidates the calculation even if the H/V
+numbers look finite. The forward wrapper returns status 1 and exposes the
+reason in its fourth output and the dispatcher's `diagnostic` field.
+
+For a completed HVf calculation, the first nonfinite or nonpositive amplitude
+ends usable frequency coverage. The rest stay NaN. Interpolation uses only
+the continuous valid band. The engine keeps its existing coverage thresholds
+and failure penalty. It never retries on a shorter frequency grid during
+inversion because changing the upper frequency can also change lower-frequency
+predictions. Check sensitivity to the grid separately for difficult models.
 
 ## Workflow and function responsibilities
 
@@ -114,8 +156,8 @@ result tags for its five listed stations; it no longer exits MATLAB.
 | Second proposal | `Functions/delayed_rejection_damp.m` | Tries a targeted thickness/velocity compensation after a rejected first proposal, using the original acceptance implementation. |
 | Likelihood | `c3_compute_likelihood_damp.m` | Builds `[h,Vp,Vs,rho]`, runs forwards and combines per-dataset Gaussian likelihoods with hierarchical uncertainty multipliers. |
 | Forward dispatch | `forward/forward_model_damp.m` | Runs HVSR and ellipticity; extends the model for dispersion and calls `dispR_surf96` directly. |
-| HVSR | `forward/forward_hvsr_dfa_damp.m` | Calls `calc_HVf_SW_BW_damp`/`HVf`, then interpolates H/V to observed frequencies. |
-| Ellipticity | `forward/forward_ellipticity.m` | Calls `calc_HVf_SW`/`HVf` with one Rayleigh mode and no Love modes. |
+| HVSR | `forward/forward_hvsr_dfa_damp.m` | Calls `calc_HVf_SW_BW_damp`/`HVf_real64`, then interpolates H/V to observed frequencies. |
+| Ellipticity | `forward/forward_ellipticity.m` | Calls `calc_HVf_SW`/`HVf_real64` with one Rayleigh mode and no Love modes. |
 | Dispersion utilities | `forward/forward_dispersion_phv.m`, `forward_dispersion_grv.m` | Standalone phase/group wrappers retained for direct use; not called by the active dispatcher. |
 | Noise prior | `Functions/prior_sigma_from_data.m`, `compute_log_prior_sigma.m` | Identify available observations and define/evaluate noise-multiplier priors. |
 | Tracking | `Functions/make_accept_info.m` | Allocates acceptance, temperature and sample-validity records. |

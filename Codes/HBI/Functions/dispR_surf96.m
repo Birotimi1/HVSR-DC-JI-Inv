@@ -44,43 +44,29 @@ if size(model,2)>4 % if Qp and Qs proivded, calculate the Q-corrected phase velo
 
 else % Otherwise, calculate non-Q-corrected phase velocity
 
-    % jbrussell 6/16/2020: Add timeout string to surf96 inversion call to avoid
-    % hanging. Get gtimeout on mac by installing coreutils with homebrew
-    % >$ brew install coreutils
-    % timeoutstr = 'ulimit -t 20; '; % timeout after 20 seconds of CPU time
-    %timeoutstr = 'gtimeout 20 '; % timeout after 20 seconds of "wall" time
-    timeoutstr = ''; % disable timeout for testing
-
-    system('surf96 39'); % clean up
-    system('rm start.mod');
-    system('rm temp.dsp');
-
-    % make surf96 par file
-    make_par_surf96('R',nmode);
-
-    % Make dummy data
+    % CPS uses fixed filenames. Keep each phase or group calculation
+    % separate without deleting caller files or changing MATLAB's pwd.
+    work = tempname;
+    [ok,msg] = mkdir(work);
+    if ~ok, error('HBI:CPSScratch', '%s', msg); end
+    cleanup = onCleanup(@() rmdir(work,'s')); %#ok<NASGU>
+    make_par_surf96('R',nmode,fullfile(work,'sobs.d'));
     datatemp(:,1) = vec_T(:);
     datatemp(:,2) = 3;
-    datatemp(:,3)  =0.1;
+    datatemp(:,3) = 0.1;
+    writedisp_surf96(datatemp,fullfile(work,'disp_obs.dsp'),'R',disp_type,1,nmode);
+    writemod_surf96(model,fullfile(work,'start.mod'));
 
-    writedisp_surf96(datatemp,'disp_obs.dsp','R',disp_type,1,nmode); % write temp data into dispersion file 
-    writemod_surf96(model,'start.mod');
-
-    % run surf96 
-
-    [~, log] = system([timeoutstr,'surf96 1 27 temp.dsp']);
-    % read dispersion from tmep file
-    data=readdisp_surf96('temp.dsp');
-
-    if(~isempty(data))
-        phv=data(:,2);
-    else
-        phv=[];
+    [rc,msg] = system(['cd ' hbi_shell_quote(work) ' && surf96 1 27 temp.dsp']);
+    output = fullfile(work,'temp.dsp');
+    if rc ~= 0 || ~isfile(output)
+        error('HBI:Surf96Failed','SURF96 failed (status %d). %s',rc,msg);
     end
-    %
-    system('surf96 39'); % clean up
+    data = readdisp_surf96(output);
+    if isempty(data)
+        phv = [];
+    else
+        phv = data(:,2);
+    end
 end
-
 end
-
-

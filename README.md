@@ -11,7 +11,11 @@ The earlier HBI engine and unused local variants are preserved in
 [Codes/archive](Codes/archive/README.md). Existing plotting, Expanse and older
 experimental folders are retained. The CONUS transdimensional project is separate.
 
-This cleanup preserves the production numerical algorithms. See
+**Before starting a new inversion**, [build and verify HVf_real64](Codes/HBI/README.md#build-the-double-precision-hvf-solver)
+and choose a fresh results directory. The active engine checks the executable
+and screens solver failures. Older checkpoints lack the required build record.
+
+For the original code migration, see
 [scope and inherited issues](docs/HBI_MIGRATION_NOTES.md) and
 [checks actually performed](docs/HBI_MIGRATION_VALIDATION.md). Native CPS/HVf
 executables, station data and generated results remain external to Git.

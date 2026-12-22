@@ -12,14 +12,17 @@ function fid=make_par_surf96(datatype,varargin)
 
 if nargin == 1
     nmode = 0; % default fundamental mode
-elseif nargin == 2
+else
     nmode = varargin{1};
 end
 num_modes_to_calc = nmode + 1;
+% Optional output path lets each forward call use a private CPS directory.
+parfile = 'sobs.d';
+if nargin >= 3, parfile = varargin{2}; end
 
 	if (datatype=='R') 
 		% Rayleigh wave
-		fid=fopen('sobs.d','w');
+		fid=fopen(parfile,'w');
 		fprintf(fid,'0.005 '); %df
 		fprintf(fid,'0.005 '); % dcr
 		fprintf(fid,'0. ');
@@ -35,7 +38,7 @@ num_modes_to_calc = nmode + 1;
 		fclose(fid);
 	elseif (datatype=='L')
 		% love wave
-		fid=fopen('sobs.d','w');
+		fid=fopen(parfile,'w');
 		fprintf(fid,'0.005 '); %df
 		fprintf(fid,'0.005 '); % dcr
 		fprintf(fid,'0. ');
@@ -51,7 +54,7 @@ num_modes_to_calc = nmode + 1;
 		fclose(fid);
 	elseif  (datatype=='J')
 		% Joint inversion
-		fid=fopen('sobs.d','w');
+		fid=fopen(parfile,'w');
 		fprintf(fid,'0.005 '); %df
 		fprintf(fid,'0.005 '); % dcr
 		fprintf(fid,'0. ');
@@ -68,10 +71,3 @@ num_modes_to_calc = nmode + 1;
 	end
 return
 end
-
-
-
-	
-		
-
-
