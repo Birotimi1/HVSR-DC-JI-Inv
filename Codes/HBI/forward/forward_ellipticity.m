@@ -1,4 +1,4 @@
-function [ellip_pred, T_out, status] = forward_ellipticity(model, T_obs, config)
+function [ellip_pred, T_out, status, diagnostic] = forward_ellipticity(model, T_obs, config)
 %FORWARD_ELLIPTICITY Compute Rayleigh wave ellipticity (H/V ratio)
 %
 % Wrapper for calc_HVf_SW that computes theoretical fundamental mode
@@ -13,6 +13,7 @@ function [ellip_pred, T_out, status] = forward_ellipticity(model, T_obs, config)
 %   ellip_pred - [M x 1] predicted ellipticity at observed periods
 %   T_out      - [M x 1] periods (same as T_obs)
 %   status     - 0 = success, 1 = failed
+%   diagnostic - native solver rejection, if any
 
     if nargin < 3
         error('forward_ellipticity requires 3 inputs: model, T_obs, config');
@@ -21,6 +22,7 @@ function [ellip_pred, T_out, status] = forward_ellipticity(model, T_obs, config)
     ellip_pred = [];
     T_out = [];
     status = 1;
+    diagnostic = '';
     
     if isempty(T_obs) || ~isnumeric(T_obs)
         return;
@@ -73,7 +75,11 @@ function [ellip_pred, T_out, status] = forward_ellipticity(model, T_obs, config)
     
     try
         [freq_calc, ellip_calc] = calc_HVf_SW(model, nf, fmin, fmax, nmr, nml);
-    catch
+    catch err
+        % Model-dependent failures reject this proposal. Installation and
+        % programming errors must stop the run rather than bias every step.
+        if ~strcmp(err.identifier, 'HBI:HVfFailed'), rethrow(err); end
+        diagnostic = err.message;
         return;
     end
     

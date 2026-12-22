@@ -7,6 +7,9 @@
 *.dylib
 *.so
 *.exe
+HVf_real64
+HVf_real64.sha256
+.hvf-build.*/
 *.mat
 /DATA/
 /results/

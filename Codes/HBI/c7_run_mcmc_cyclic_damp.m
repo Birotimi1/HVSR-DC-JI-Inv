@@ -49,6 +49,13 @@ model   = c2_initialize_hbi_model(prior);
 theta   = model.theta(:);
 sigma_e = model.sigma_e(:);
 
+% The executable digest identifies the HVf calculation behind these samples.
+% A legacy or different build must never be mixed into a resumed chain.
+hvf_sha256 = '';
+if n_hvsr > 0 || n_ellip > 0
+    [~, hvf_sha256] = hbi_hvf_executable(true);
+end
+
 % correlation length setup
 if use_corr
     corrlen = prior.noise.corrlen_init(:);
@@ -94,6 +101,10 @@ start_iter = 1;
 if exist('checkpoint.mat', 'file')
     ckpt = load('checkpoint.mat', 'checkpoint');
     ckpt = ckpt.checkpoint;
+    if ~isempty(hvf_sha256) && (~isfield(ckpt, 'hvf_sha256') || ~strcmp(ckpt.hvf_sha256, hvf_sha256))
+        error('HBI:HVfCheckpointMismatch', ['Checkpoint has a different or unknown HVf build. ' ...
+            'Preserve it and start in a fresh chain directory.']);
+    end
     start_iter = ckpt.iter + 1;
     theta = ckpt.theta;
     sigma_e = ckpt.sigma_e;
@@ -393,6 +404,7 @@ for iter = start_iter:n_iter
         end
 
         % checkpoint save every 2000 iterations
+        checkpoint.hvf_sha256 = hvf_sha256;
         checkpoint.iter = iter;
         checkpoint.theta = theta;
         checkpoint.sigma_e = sigma_e;
@@ -431,6 +443,7 @@ samples_Nd = samples_Nd(1:sample_idx, :);
 accept_info.sample_valid = accept_info.sample_valid(1:sample_idx);
 
 % pack results
+results.hvf_sha256 = hvf_sha256;
 results.samples_theta = samples_theta;
 results.samples_sigma = samples_sigma;
 results.samples_logL  = samples_logL;

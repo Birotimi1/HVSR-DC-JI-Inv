@@ -5,6 +5,7 @@ function data = readdisp_surf96(filename)
 
 	infp = fopen(filename,'r');
 	if(infp>=0)	
+		closeFile = onCleanup(@() fclose(infp)); %#ok<NASGU>
 		stemp = fgetl(infp);
 		ifreq=0;
 		while(ischar(stemp))
@@ -15,7 +16,6 @@ function data = readdisp_surf96(filename)
 			data(ifreq,3) = temp(3);
 			stemp = fgetl(infp);
 		end
-		fclose(infp);
 		if(ifreq==0)
 			data=[]; % return empty data if file is empty 
 		end
